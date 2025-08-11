@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+pydantic
+boto3
+psycopg2-binary
+pikepdf
+python-dotenv
+sqlalchemy
