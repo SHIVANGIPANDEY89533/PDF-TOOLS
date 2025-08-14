@@ -36,7 +36,7 @@ const MergeInterface = () => {
       });
 
       const response = await axios.post(
-        "http://localhost:8000/api/v1/wordToPDF1",
+        "http://localhost:8000/api/v1/mergePDF",
         formData,
         {
           responseType: "blob",
