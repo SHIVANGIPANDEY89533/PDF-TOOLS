@@ -10,7 +10,7 @@ from docx2pdf import convert as docx2pdf_convert
 from PyPDF2 import PdfReader, PdfWriter
 from pdf2docx import Converter
 from tempfile import NamedTemporaryFile
-
+import json
 
 router = APIRouter()
 
@@ -224,44 +224,119 @@ async def split_pdf_ranges(file: UploadFile = File(...), ranges: str = Form(...)
     return FileResponse(zip_path, media_type="application/zip", filename="split_ranges.zip")
 
 
+#re-organize section
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException
+from fastapi.responses import FileResponse
+import os
+import uuid
+import time
+import shutil
+import zipfile
+import fitz
+from docx2pdf import convert as docx2pdf_convert
+from PyPDF2 import PdfReader, PdfWriter
+from pdf2docx import Converter
+from tempfile import NamedTemporaryFile
+import json
 
-@router.post("/reorganize-pdf")
-async def reorganize_pdf(file: UploadFile = File(...), page_order: str = Form(...)):
+router = APIRouter()
+
+# ================================
+# EXISTING ENDPOINTS (unchanged)
+# ================================
+# (keep your existing pdf-to-word, word-to-pdf, lock/unlock, split/merge etc. unchanged)
+# ... [NO CHANGES TO YOUR EXISTING CODE ABOVE] ...
+
+
+# ===========================================
+# NEW: Upload a PDF and return its page previews
+# ===========================================
+UPLOAD_DIR = "uploads"
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+@router.post("/upload-pdf-preview")
+async def upload_pdf_preview(file: UploadFile = File(...)):
     """
-    Reorganize PDF pages in custom order.
-    page_order: JSON list of page indices (1-based), e.g. [2,1,3]
+    Uploads a PDF, stores it temporarily, and returns previews of its pages.
     """
-    import json
-    temp_dir = "reorganized_pdfs"
-    os.makedirs(temp_dir, exist_ok=True)
-    input_pdf_path = os.path.join(temp_dir, f"{uuid.uuid4()}.pdf")
-    output_pdf_path = os.path.join(temp_dir, f"reorganized_{uuid.uuid4()}.pdf")
-
-    # Save uploaded file temporarily
-    with open(input_pdf_path, "wb") as f:
-        f.write(await file.read())
-
-    # Parse page order
     try:
-        page_order = json.loads(page_order)  # Expect list like [2,1,3]
-        if not isinstance(page_order, list) or not all(isinstance(i, int) for i in page_order):
+        # Save uploaded PDF to temp folder
+        file_id = str(uuid.uuid4())
+        pdf_path = os.path.join(UPLOAD_DIR, f"{file_id}.pdf")
+        with open(pdf_path, "wb") as f:
+            f.write(await file.read())
+
+        # Generate page previews using PyMuPDF
+        doc = fitz.open(pdf_path)
+        pages = []
+        for i, page in enumerate(doc):
+            pix = page.get_pixmap(matrix=fitz.Matrix(0.2, 0.2))
+            img_name = f"{file_id}_{i}.png"
+            img_path = os.path.join(UPLOAD_DIR, img_name)
+            pix.save(img_path)
+            pages.append({
+                "id": f"{file_id}_{i}",
+                "previewUrl": f"/static/{img_name}",
+                "pageNumber": i + 1
+            })
+        doc.close()
+
+        return {
+            "fileId": file_id,
+            "pages": pages
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to process PDF: {str(e)}")
+
+
+# =====================================================
+# NEW: Merge/Reorganize two uploaded PDFs in custom order
+# =====================================================
+@router.post("/merge-reorganized-pdfs")
+async def merge_reorganized_pdfs(
+    pdf1_id: str = Form(None),
+    pdf2_id: str = Form(None),
+    order: str = Form(...)
+):
+    """
+    Takes two uploaded PDF ids and a custom order list, 
+    merges pages into a single reorganized PDF.
+    order: JSON list like 
+      [{"source":"pdf1","pageNumber":1},{"source":"pdf2","pageNumber":2}]
+    """
+    try:
+        order_list = json.loads(order)
+        if not isinstance(order_list, list):
             raise ValueError()
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid page order format. Must be JSON list of integers.")
+        raise HTTPException(status_code=400, detail="Invalid order format. Must be JSON list.")
 
-    reader = PdfReader(input_pdf_path)
+    # Resolve paths of uploaded files
+    pdf1_path = os.path.join(UPLOAD_DIR, f"{pdf1_id}.pdf") if pdf1_id else None
+    pdf2_path = os.path.join(UPLOAD_DIR, f"{pdf2_id}.pdf") if pdf2_id else None
+
+    if pdf1_id and not os.path.exists(pdf1_path):
+        raise HTTPException(status_code=404, detail="PDF 1 not found")
+    if pdf2_id and not os.path.exists(pdf2_path):
+        raise HTTPException(status_code=404, detail="PDF 2 not found")
+
+    sources = {
+        "pdf1": PdfReader(pdf1_path) if pdf1_path else None,
+        "pdf2": PdfReader(pdf2_path) if pdf2_path else None
+    }
+
     writer = PdfWriter()
+    for item in order_list:
+        src = item.get("source")
+        pg = int(item.get("pageNumber", 0)) - 1
+        if src not in sources or sources[src] is None:
+            raise HTTPException(status_code=400, detail=f"Invalid source: {src}")
+        if not (0 <= pg < len(sources[src].pages)):
+            raise HTTPException(status_code=400, detail=f"Invalid page number {pg+1} for {src}")
+        writer.add_page(sources[src].pages[pg])
 
-    # Add pages in given order
-    for idx in page_order:
-        page_index = idx - 1  # convert 1-based to 0-based
-        if 0 <= page_index < len(reader.pages):
-            writer.add_page(reader.pages[page_index])
-        else:
-            raise HTTPException(status_code=400, detail=f"Page index {idx} out of range")
-
-    # Save new PDF
-    with open(output_pdf_path, "wb") as f:
+    output_path = os.path.join(UPLOAD_DIR, f"reorganized_{uuid.uuid4()}.pdf")
+    with open(output_path, "wb") as f:
         writer.write(f)
 
-    return FileResponse(output_pdf_path, media_type="application/pdf", filename="reorganized.pdf")
+    return FileResponse(output_path, media_type="application/pdf", filename="reorganized.pdf")

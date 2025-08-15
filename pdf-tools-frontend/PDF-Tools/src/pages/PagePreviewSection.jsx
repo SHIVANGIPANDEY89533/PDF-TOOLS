@@ -4,14 +4,16 @@ import { FaTrash } from "react-icons/fa";
 import CustomButton from "../component/Common/CustomButton";
 
 function RightSection() {
-  const [pdfFile, setPdfFile] = useState(null);
-  const [pages, setPages] = useState([]); // Each page: { id, previewUrl, pageNumber }
+  const [pdf1, setPdf1] = useState(null);
+  const [pdf2, setPdf2] = useState(null);
+  const [pages, setPages] = useState([]); // {id, previewUrl, pageNumber, source:'pdf1'|'pdf2'}
 
-  // Upload PDF and fetch pages from backend
-  const handleFileUpload = async (e) => {
+  // Upload PDF 1 or PDF 2 depending on box clicked
+  const handleFileUpload = async (e, source) => {
     const file = e.target.files[0];
     if (!file) return;
-    setPdfFile(file);
+    if (source === "pdf1") setPdf1(file);
+    else setPdf2(file);
 
     const formData = new FormData();
     formData.append("file", file);
@@ -21,19 +23,18 @@ function RightSection() {
         method: "POST",
         body: formData,
       });
-      const data = await res.json(); // expected: { pages: [{id,previewUrl,pageNumber},...] }
-      setPages(data.pages || []);
+      const data = await res.json(); // {pages:[{id,previewUrl,pageNumber},...]}
+      const newPages = (data.pages || []).map((p) => ({ ...p, source }));
+      setPages((prev) => [...prev, ...newPages]);
     } catch (err) {
       console.error("Error uploading PDF:", err);
     }
   };
 
-  // Remove a page from preview
   const removePage = (id) => {
     setPages((prev) => prev.filter((p) => p.id !== id));
   };
 
-  // Swap two pages by index when arrow is clicked
   const swapPages = (index1, index2) => {
     setPages((prev) => {
       const updated = [...prev];
@@ -44,12 +45,17 @@ function RightSection() {
     });
   };
 
-  // Reorganize PDF (send to backend)
   const organisedPDF = async () => {
     try {
       const formData = new FormData();
-      formData.append("file", pdfFile);
-      formData.append("order", JSON.stringify(pages.map((p) => p.pageNumber)));
+      if (pdf1) formData.append("file1", pdf1);
+      if (pdf2) formData.append("file2", pdf2);
+      formData.append(
+        "order",
+        JSON.stringify(
+          pages.map((p) => ({ pageNumber: p.pageNumber, source: p.source }))
+        )
+      );
 
       const res = await fetch("/api/pdf/reorganize-pdf", {
         method: "POST",
@@ -73,70 +79,89 @@ function RightSection() {
 
   return (
     <div className="flex flex-col md:flex-row w-full min-h-screen ">
-      {/* Left Blue Section */}
+      {/* Left Section */}
       <div className="bg-blue-200 p-6 md:p-9 w-full md:w-1/2 flex flex-col gap-10 items-center shadow-[0_-4px_10px_rgba(2,3,4,5.1)] z-10">
         {pages.length === 0 ? (
           <>
-            {/* Page 1 Placeholder */}
-            <div className="flex flex-col sm:flex-row items-center gap-4 relative">
+            {/* Page 1 Upload */}
+            <div className="flex flex-col sm:flex-row items-center gap-4 relative ml-50">
               <div className="flex flex-col items-center gap-2 sm:-ml-46 relative">
                 <p className="font-semibold text-lg">Page 1</p>
-                <FaTrash className="absolute top-9 -left-6 text-black-600 cursor-pointer z-10" title="Delete Page 1" />
-                <div 
+                <FaTrash className="absolute top-9 -left-6 text-black-600 cursor-pointer z-10" />
+                <div
                   className="relative border-2 border-dashed border-black-600 p-4 w-40 min-h-[12rem] bg-secondary flex items-center justify-center cursor-pointer"
-                  onClick={() => document.getElementById("pdfUpload").click()}
+                  onClick={() => document.getElementById("pdf1Upload").click()}
                 >
                   <div className="bg-[#D9D9D9] w-40 h-45 flex items-center justify-center text-sm text-gray-600 p-2 text-center">
-                    Here will be the first page
+                    Upload PDF 1
                   </div>
                 </div>
-              </div>
-              <div className="relative w-10 h-10 sm:w-20 sm:h-20 mt-2 sm:mt-6">
-                <div className="absolute w-1/2 h-full overflow-hidden left-55 top-0 ">
-                  <img
-                    src={ArrowIcon}
-                    alt="Half Red Arrow"
-                    className="w-150 h-full"
-                    style={{
-                      filter:
-                        "invert(19%) sepia(95%) saturate(4873%) hue-rotate(358deg) brightness(89%) contrast(119%)",
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Page 2 Placeholder */}
-            <div className="flex flex-col sm:flex-row items-center gap-4 relative">
-              <div className="flex flex-col items-center gap-2 sm:ml-4 relative">
-                <p className="font-semibold text-lg">Page 2</p>
-                <FaTrash className="absolute top-9 -left-6 text-black-600 cursor-pointer z-10" title="Delete Page 2" />
-                <div className="relative border-2 border-dashed border-black-600 p-4 w-40 min-h-[12rem] bg-secondary flex items-center justify-center">
-                  <div className="bg-[#D9D9D9] w-40 h-45 flex items-center justify-center text-sm text-gray-600 p-2 text-center">
-                    Here will be the second page
-                  </div>
-                </div>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => handleFileUpload(e, "pdf1")}
+                  className="hidden"
+                  id="pdf1Upload"
+                />
               </div>
               <img
                 src={ArrowIcon}
                 alt="Arrow Icon"
-                className="w-10 h-10 ml-50 sm:w-20 sm:h-20 mt-2 sm:mt-6"
+                className="w-10 h-10 ml-50 sm:w-20 sm:h-20 mt-2 sm:mt-6 cursor-pointer"
+                title="Reorder (inactive until pages load)"
+              />
+            </div>
+
+            {/* Page 2 Upload */}
+            <div className="flex flex-col sm:flex-row items-center gap-4 relative">
+              <div className="flex flex-col items-center gap-2 sm:ml-4 relative">
+                <p className="font-semibold text-lg">Page 2</p>
+                <FaTrash className="absolute top-9 -left-6 text-black-600 cursor-pointer z-10" />
+                <div
+                  className="relative border-2 border-dashed border-black-600 p-4 w-40 min-h-[12rem] bg-secondary flex items-center justify-center cursor-pointer"
+                  onClick={() => document.getElementById("pdf2Upload").click()}
+                >
+                  <div className="bg-[#D9D9D9] w-40 h-45 flex items-center justify-center text-sm text-gray-600 p-2 text-center">
+                    Upload PDF 2
+                  </div>
+                </div>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => handleFileUpload(e, "pdf2")}
+                  className="hidden"
+                  id="pdf2Upload"
+                />
+              </div>
+              <img
+                src={ArrowIcon}
+                alt="Arrow Icon"
+                className="w-10 h-10 ml-50 sm:w-20 sm:h-20 mt-2 sm:mt-6 cursor-pointer"
+                title="Reorder (inactive until pages load)"
               />
             </div>
           </>
         ) : (
-          // Render uploaded pages dynamically
+          // Show uploaded pages
           pages.map((p, index) => (
-            <div key={p.id} className="flex flex-col sm:flex-row items-center gap-4 relative">
+            <div
+              key={p.id}
+              className="flex flex-col sm:flex-row items-center gap-4 relative"
+            >
               <div className="flex flex-col items-center gap-2 relative">
-                <p className="font-semibold text-lg">Page {p.pageNumber}</p>
+                <p className="font-semibold text-lg">
+                  Page {p.pageNumber} ({p.source})
+                </p>
                 <FaTrash
                   className="absolute top-9 -left-6 text-black-600 cursor-pointer z-10"
-                  title={`Delete Page ${p.pageNumber}`}
                   onClick={() => removePage(p.id)}
                 />
                 <div className="relative border-2 border-dashed border-black-600 p-4 w-40 min-h-[12rem] bg-secondary flex items-center justify-center">
-                  <img src={p.previewUrl} alt={`Page ${p.pageNumber}`} className="w-full h-full object-cover"/>
+                  <img
+                    src={p.previewUrl}
+                    alt={`Page ${p.pageNumber}`}
+                    className="w-full h-full object-cover"
+                  />
                 </div>
               </div>
               {index < pages.length - 1 && (
@@ -153,45 +178,13 @@ function RightSection() {
         )}
       </div>
 
-      {/* Right White Section */}
+      {/* Right Section */}
       <div className="w-full md:w-1/2 bg-white p-6 flex flex-col items-end justify-start gap-6 shadow-[0_-4px_10px_rgba(0,1,1,1.1)] z-10 ">
         <h1 className="text-6xl font-bold text-center  w-full">Re-organize</h1>
-
-        <div className="w-full max-w-sm self-end mt-20">
-          <h2 className="text-lg -ml-30 font-semibold text-black mb-2">File</h2>
-
-          {/* Clickable box to trigger upload */}
-          <div
-            className="relative w-full h-10 -ml-30 bg-white border border-gray-400 rounded flex items-center justify-between px-4 text-sm font-medium shadow mb-2 cursor-pointer"
-            onClick={() => document.getElementById("pdfUpload").click()}
-          >
-            {pdfFile ? pdfFile.name : "PDF 1"}
-            <button
-              className="text-black hover:text-red-600 font-bold text-lg"
-              onClick={(e) => {
-                e.stopPropagation();
-                setPdfFile(null);
-                setPages([]);
-              }}
-            >
-              ×
-            </button>
-          </div>
-
-          {/* Hidden file input */}
-          <input
-            type="file"
-            accept="application/pdf"
-            onChange={handleFileUpload}
-            className="hidden"
-            id="pdfUpload"
-          />
-        </div>
-
         <CustomButton
           label="Organised PDF"
           onClick={organisedPDF}
-          className=" mt-90 shadow-[0_9px_29px_rgba(2,2,2,0.25)] mr-0 md:mr-50 w-full sm:w-60 "
+          className="mt-90 shadow-[0_9px_29px_rgba(2,2,2,0.25)] mr-0 md:mr-50 w-full sm:w-60"
         />
       </div>
     </div>
